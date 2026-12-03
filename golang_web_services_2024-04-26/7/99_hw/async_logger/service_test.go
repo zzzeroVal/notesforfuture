@@ -117,7 +117,7 @@ func TestACLParseError(t *testing.T) {
 	// finish'а тут нет потому что стартовать у вас ничего не должно если не получилось распаковать ACL
 	err := StartMyMicroservice(context.Background(), listenAddr, "{.;")
 	if err == nil {
-		t.Fatalf("expacted error on bad acl json, have nil")
+		t.Fatalf("expected error on bad acl json, have nil")
 	}
 }
 
