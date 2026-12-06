@@ -20,6 +20,10 @@ type bizServer struct {
 func (b bizServer) Check(ctx context.Context, nothing *Nothing) (*Nothing, error) {
 	return &Nothing{}, nil
 }
+func (b bizServer) Test(ctx context.Context, in *Nothing) (*Nothing, error) {
+	return &Nothing{}, nil
+}
+
 func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string) (err error) {
 	aclData := make(map[string][]string)
 	err = json.Unmarshal([]byte(ACLData), &aclData) // тупанул на конвертации ACLData (хотел сделать иначе)
@@ -32,40 +36,58 @@ func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string)
 		log.Printf("error: %v", err)
 		return err
 	}
+	checkACL := func(ctx context.Context, fullMethod string) error { // из fullMethod мы получаем имя метода(подсказал гпт, так как я сначала передал req interface{}
+		md, _ := metadata.FromIncomingContext(ctx)
+		mdRequest := md.Get("consumer")
+		if len(mdRequest) == 0 {
+			return status.Error(codes.Unauthenticated, "missing consumer")
+		}
+		allowedMethods, ok := aclData[mdRequest[0]]
+		if !ok {
+			return status.Error(codes.Unauthenticated, "missing consumer")
+		}
+		for _, method := range allowedMethods {
+			if method == fullMethod {
+				return nil
+			}
+			if strings.HasSuffix(method, "/*") {
+				methodPrefix := strings.TrimSuffix(method, "*")
+				if strings.HasPrefix(fullMethod, methodPrefix) {
+					return nil
+				}
+			}
+		}
+		return status.Error(codes.Unauthenticated, "missing consumer")
+	}
+
 	aclInterceptor := func(ctx context.Context,
 		req interface{},
 		info *grpc.UnaryServerInfo,
 		handler grpc.UnaryHandler,
 	) (interface{}, error) { // перенесли чтобы у нас был доступ к данным aclData
-		md, _ := metadata.FromIncomingContext(ctx)
-		mdRequest := md.Get("consumer")
-		if mdRequest == nil {
-			return nil, status.Error(codes.Unauthenticated, "missing consumer")
-		}
-		if len(mdRequest) != 0 {
-			allowedMethods, ok := aclData[mdRequest[0]]
-			if !ok {
-				return nil, status.Error(codes.Unauthenticated, "missing consumer")
-			}
-			for _, method := range allowedMethods {
-				if method == info.FullMethod {
-					return handler(ctx, req)
-				}
-				if strings.HasSuffix(method, "/*") { // пройтись дебаггом повторно
-					methodPrefix := strings.TrimSuffix(method, "*")
-					if strings.HasPrefix(info.FullMethod, methodPrefix) {
-						return handler(ctx, req)
-					}
-				}
-			}
-			return nil, status.Error(codes.Unauthenticated, "missing consumer")
+		err := checkACL(ctx, info.FullMethod)
+		if err != nil {
+			return nil, err
 		}
 		return handler(ctx, req)
 	}
+	aclStreamInterceptor := func(srv interface{},
+		ss grpc.ServerStream,
+		info *grpc.StreamServerInfo,
+		handler grpc.StreamHandler,
+	) error {
+		err := checkACL(ss.Context(), info.FullMethod)
+		if err != nil {
+			return err
+		}
+		return handler(srv, ss)
+	}
 
-	aclOption := grpc.UnaryInterceptor(aclInterceptor) // через что мы подключаемся к серверу
-	server := grpc.NewServer(aclOption)
+	aclUnaryOption := grpc.UnaryInterceptor(aclInterceptor) // через что мы подключаемся к серверу
+	aclStreamOption := grpc.StreamInterceptor(aclStreamInterceptor)
+	server := grpc.NewServer(aclUnaryOption, aclStreamOption)
 	RegisterBizServer(server, bizServer{UnimplementedBizServer{}})
+	RegisterAdminServer(server, AdminServer(UnimplementedAdminServer{}))
 	go server.Serve(listener)
 	go func() {
 		<-ctx.Done()
