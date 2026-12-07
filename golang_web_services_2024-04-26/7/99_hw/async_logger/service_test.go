@@ -33,7 +33,7 @@ const (
 }`
 )
 
-// чтобы не было сюрпризов когда где-то не успела преключиться горутина и не успело что-то стортовать
+// чтобы не было сюрпризов когда где-то не успела преключиться горутина и не успело что-то стартовать
 func wait(amout int) {
 	time.Sleep(time.Duration(amout) * 10 * time.Millisecond)
 }
@@ -50,7 +50,7 @@ func getGrpcConn(t *testing.T) *grpc.ClientConn {
 	return grcpConn
 }
 
-// получаем контекст с нужнымы метаданными для ACL
+// получаем контекст с нужными метаданными для ACL
 func getConsumerCtx(consumerName string) context.Context {
 	// ctx, _ := context.WithTimeout(context.Background(), time.Second)
 	ctx := context.Background()
@@ -60,7 +60,7 @@ func getConsumerCtx(consumerName string) context.Context {
 	return metadata.NewOutgoingContext(ctx, md)
 }
 
-// получаем контекст с нужнымы метаданными для ACL с возможностью отмены
+// получаем контекст с нужными метаданными для ACL с возможностью отмены
 func getConsumerCtxWithCancel(consumerName string) (context.Context, context.CancelFunc) {
 	ctx, cancelFn := context.WithCancel(context.Background())
 	md := metadata.Pairs(
@@ -233,7 +233,7 @@ func TestLogging(t *testing.T) {
 				return
 			}
 			// это грязный хак
-			// protobuf добавляет к структуре свои поля, которвые не видны при приведении к строке и при reflect.DeepEqual
+			// protobuf добавляет к структуре свои поля, которые не видны при приведении к строке и при reflect.DeepEqual
 			// поэтому берем не оригинал сообщения, а только нужные значения
 			logData1 = append(logData1, &Event{Consumer: evt.Consumer, Method: evt.Method})
 		}

@@ -16,12 +16,21 @@ import (
 type bizServer struct {
 	UnimplementedBizServer
 }
+type adminServer struct {
+	UnimplementedAdminServer
+}
 
 func (b bizServer) Check(ctx context.Context, nothing *Nothing) (*Nothing, error) {
 	return &Nothing{}, nil
 }
 func (b bizServer) Test(ctx context.Context, in *Nothing) (*Nothing, error) {
 	return &Nothing{}, nil
+}
+func (b bizServer) Add(ctx context.Context, nothing *Nothing) (*Nothing, error) {
+	return &Nothing{}, nil
+}
+func (adm adminServer) Logging(*Nothing, Admin_LoggingServer) error {
+	return nil
 }
 
 func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string) (err error) {
@@ -87,7 +96,7 @@ func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string)
 	aclStreamOption := grpc.StreamInterceptor(aclStreamInterceptor)
 	server := grpc.NewServer(aclUnaryOption, aclStreamOption)
 	RegisterBizServer(server, bizServer{UnimplementedBizServer{}})
-	RegisterAdminServer(server, AdminServer(UnimplementedAdminServer{}))
+	RegisterAdminServer(server, adminServer{UnimplementedAdminServer{}})
 	go server.Serve(listener)
 	go func() {
 		<-ctx.Done()
