@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"strings"
+	"sync"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -18,6 +19,11 @@ type bizServer struct {
 }
 type adminServer struct {
 	UnimplementedAdminServer
+	subscribers *logSubscribers
+}
+type logSubscribers struct {
+	channels []chan *Event
+	mu       *sync.Mutex
 }
 
 func (b bizServer) Check(ctx context.Context, nothing *Nothing) (*Nothing, error) {
@@ -29,8 +35,20 @@ func (b bizServer) Test(ctx context.Context, in *Nothing) (*Nothing, error) {
 func (b bizServer) Add(ctx context.Context, nothing *Nothing) (*Nothing, error) {
 	return &Nothing{}, nil
 }
-func (adm adminServer) Logging(*Nothing, Admin_LoggingServer) error {
-	return nil
+
+func (adm adminServer) Logging(_ *Nothing, stream Admin_LoggingServer) error {
+	channel := make(chan *Event)
+	for {
+		select {
+		case <-stream.Context().Done():
+			return nil
+		case event := <-channel: // #2 забыл что мы можем сразу в case вычитать из канала и сохранить
+			if err := stream.Send(event); err != nil {
+				log.Printf("error: %v", err)
+				return err
+			}
+		}
+	}
 }
 
 func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string) (err error) {
@@ -69,6 +87,8 @@ func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string)
 		return status.Error(codes.Unauthenticated, "missing consumer")
 	}
 
+	chanForEvents := &logSubscribers{make([]chan *Event, 0), &sync.Mutex{}}
+
 	aclInterceptor := func(ctx context.Context,
 		req interface{},
 		info *grpc.UnaryServerInfo,
@@ -77,6 +97,13 @@ func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string)
 		err := checkACL(ctx, info.FullMethod)
 		if err != nil {
 			return nil, err
+		}
+		event := &Event{Method: info.FullMethod}
+		for _, channel := range chanForEvents.channels {
+			select {
+			case channel <- event:
+			default:
+			}
 		}
 		return handler(ctx, req)
 	}
@@ -96,7 +123,7 @@ func StartMyMicroservice(ctx context.Context, listenAddr string, ACLData string)
 	aclStreamOption := grpc.StreamInterceptor(aclStreamInterceptor)
 	server := grpc.NewServer(aclUnaryOption, aclStreamOption)
 	RegisterBizServer(server, bizServer{UnimplementedBizServer{}})
-	RegisterAdminServer(server, adminServer{UnimplementedAdminServer{}})
+	RegisterAdminServer(server, adminServer{UnimplementedAdminServer{}, chanForEvents})
 	go server.Serve(listener)
 	go func() {
 		<-ctx.Done()
